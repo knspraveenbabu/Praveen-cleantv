@@ -125,12 +125,15 @@ index ca18afa96..2fc263f4f 100644
          <!-- The standard settings handlers, so package visibility doesn't hide them and send the pills to a vendor fallback by mistake. -->
          <intent>
              <action android:name="android.settings.SETTINGS" />
-@@ -32,6 +42,9 @@
+@@ -32,6 +42,12 @@
          <intent>
              <action android:name="android.settings.WIFI_SETTINGS" />
          </intent>
 +        <intent>
 +            <action android:name="android.settings.APPLICATION_DEVELOPMENT_SETTINGS" />
++        </intent>
++        <intent>
++            <action android:name="android.settings.BLUETOOTH_SETTINGS" />
 +        </intent>
          <intent>
              <action android:name="android.settings.DISPLAY_SETTINGS" />
@@ -1823,7 +1826,7 @@ index 4ecee61b7..203b67e05 100644
  
          // Keep focus on the top bar at its ends and at the top: Android's focus finder would otherwise
          // jump to a tile far below when there is nothing in that direction.
-@@ -932,9 +1076,68 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -932,9 +1076,74 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              return keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && v.getId() == rightButton;
          };
          btnInputs.setOnKeyListener(pillKeys);
@@ -1839,6 +1842,12 @@ index 4ecee61b7..203b67e05 100644
 +            });
 +        }
          btnWifi.setOnKeyListener(pillKeys);
++        View btnBluetooth = findViewById(R.id.btnBluetooth);
++        btnBluetooth.setOnKeyListener(pillKeys);
++        btnBluetooth.setOnClickListener(v -> {
++            Intent bluetooth = new Intent(Settings.ACTION_BLUETOOTH_SETTINGS);
++            open(bluetooth.resolveActivity(getPackageManager()) != null ? bluetooth : systemIntent(Settings.ACTION_SETTINGS));
++        });
          btnVpn.setOnKeyListener(pillKeys);
 -        btnSettings.setOnKeyListener(pillKeys);
 +        // CleanTV/VGS: screensaver button and the compact icon-only cluster.
@@ -7361,7 +7370,7 @@ index 4dd006b4a..fb4d85b9d 100644
                      </LinearLayout>
                  </LinearLayout>
  
-@@ -340,6 +356,15 @@
+@@ -340,6 +356,22 @@
                      android:drawableStart="@drawable/ic_input"
                      android:nextFocusDown="@+id/grid" />
  
@@ -7374,10 +7383,17 @@ index 4dd006b4a..fb4d85b9d 100644
 +                    android:visibility="gone"
 +                    android:nextFocusDown="@+id/grid" />
 +
++                <TextView
++                    android:id="@+id/btnBluetooth"
++                    style="@style/TopButton"
++                    android:text="Bluetooth"
++                    android:drawableStart="@android:drawable/stat_sys_data_bluetooth"
++                    android:nextFocusDown="@+id/grid" />
++
                  <TextView
                      android:id="@+id/btnWifi"
                      style="@style/TopButton"
-@@ -365,6 +390,50 @@
+@@ -365,6 +397,50 @@
                      android:drawableStart="@drawable/ic_swap_vert"
                      android:nextFocusDown="@+id/grid" />
  
