@@ -214,6 +214,8 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
     var nutNgu by mutableStateOf(false)
     /** Nút Đa nhiệm trên Home sạch (recents_button, cần HomeKeyService). 4.1.11, góp ý cafes.crs 22/11/2026. */
     var nutDaNhiem by mutableStateOf(false)
+    /** Nút Bluetooth trên thanh trên cùng trong Clock & greeting. */
+    var nutBluetooth by mutableStateOf(true)
     /**
      * Nút remote người dùng tự gán (3.1.1, "Dò phím remote"; góp ý Hoàng Hữu: nút VTVgo của remote TCL 65C655 chết sau khi
      * tắt Home gốc). Mỗi dòng là một mục app_keys: "scan:<mã quét>:<gói>" hoặc "<keycode>:<gói>". Cần HomeKeyService lọc phím.
@@ -1119,6 +1121,7 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
         nutHenTat = j.optBoolean("sleep_timer_button", false)
         nutNgu = j.optBoolean("sleep_button", nutNgu)
         nutDaNhiem = j.optBoolean("recents_button", false)
+        nutBluetooth = j.optBoolean("bluetooth_button", true)
         phimGan.clear(); j.optJSONArray("vgs_phim_gan")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.forEach { phimGan.add(it) } }
         chuTrang = !cuaTheme("header_white") && j.optBoolean("header_white", false)
         if (j.optInt("vgs_bo_rieng", 0) > 1) phutDoiAnh = j.optInt("wallpaper_rotation_minutes", 15)
@@ -1288,6 +1291,7 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
         put("dream_button", nutManCho)
         if (manChoDong) { put("dream_motion", true); put("clock_wallpaper", true); if (phutManCho > 0) put("home_idle_clock_minutes", phutManCho) }
         put("top_compact", gonNut)
+        put("bluetooth_button", nutBluetooth)
         thanhPho?.let { put("weather_lat", it.lat); put("weather_lon", it.lon); put("weather_place", it.ten) }
         if (ghimMayChieu.isNotEmpty()) put("projector_actions", JSONArray(ghimMayChieu.map { (comp, nhan) -> "$nhan=$comp" }))
         put("lunar_date", amLich)
