@@ -3111,7 +3111,7 @@ index 0c0e03b6..2c3e406d 100644
 +            int state = adapter.getState();
 +            if (state == BluetoothAdapter.STATE_ON) return adapter.disable();
 +            if (state == BluetoothAdapter.STATE_OFF) return adapter.enable();
-+        } catch (SecurityException | RuntimeException ignored) {
++        } catch (RuntimeException ignored) {
 +        }
 +        return false;
 +    }
