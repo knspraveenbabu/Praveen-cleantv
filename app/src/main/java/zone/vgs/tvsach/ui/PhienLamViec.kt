@@ -257,6 +257,8 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
     /** Danh sách kênh VTVgo (tải khi mở hộp chọn kênh); rỗng = chưa tải. */
     var dsKenhGo by mutableStateOf<List<zone.vgs.tvsach.dulieu.KenhVtvGo.Kenh>>(emptyList())
     var moChonKenh by mutableStateOf(false)
+    /** Ô kênh VTVgo dùng logo trên nền tối thay cho thumbnail nền trắng (4.1.16, góp ý superscamcine). Áp dụng lại là đổi cả ô cũ. */
+    var nenToiKenh by mutableStateOf(false)
     var dangTaiKenh by mutableStateOf(false)
     private fun uriVtvGo(ma: String) = "vtvgo://play?mediaType=CHANNEL&contentId=$ma"
     fun coKenh(ma: String) = kenhChon.any { it.goi == GOI_VTVGO && it.uri == uriVtvGo(ma) }
@@ -724,6 +726,16 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
             b.ip = host; io { tv.luuSaoLuu(b) }
         }
         saoLuuTuTv = slMay == null && saoLuu != null
+        // 4.1.19: lần trước Home Google đã tắt, chờ khởi động lại (ThaoTacTv.damBaoPhimHome nhánh "cho-khoi-dong"): kiểm tra.
+        saoLuu?.takeIf { it.choKiemHome }?.let { b ->
+            ghi(t("Kiểm tra nút Home sau khi khởi động lại…", "Checking the Home button after the restart…"))
+            val giu = io { tv.kiemHomeSauKhoiDong(b) }
+            io { tv.luuSaoLuu(b) }
+            zone.vgs.tvsach.Dem.gui(ctx, "home-phim", tenTiviDem(), 1, (if (giu) "ok:" else "lui:") + ThaoTacTv.HOME_GOOGLE_TV + "#sau-khoi-dong")
+            if (giu) thongBao = t("Sau khi khởi động lại, nút Home đã mở Home sạch. Xong rồi.", "After the restart the Home button opens the clean Home. All done.")
+            else loi = t("Khởi động lại rồi mà nút Home vẫn mở Home Google, nên app đã bật lại Home Google như cũ. Home sạch vẫn mở được từ danh sách ứng dụng. Gửi góp ý kèm model tivi để VGS xem tiếp.",
+                "Even after the restart the Home button still opened Google's Home, so the app turned Google's Home back on. You can still open the clean Home from the app list. Send feedback with the TV model so VGS can look further.")
+        }
         // Xiaomi: sau khi đổi Home, nút INPUT của remote không mở bảng nguồn nữa (upstream #1368) — bật sẵn để Home sạch nhận.
         nutInput = tt.homeHienTai == "com.google.android.apps.tv.launcherx" || info.brand.equals("Xiaomi", ignoreCase = true)
         // Sony 2015 (bo SVP-DTV15): Cài đặt dễ mở ra trống mà muốn bật lại Gỡ lỗi USB lại phải qua Cài đặt — tự tắt ADB là
@@ -756,6 +768,10 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
 
     // ---------- Tắt gói ----------
 
+    /** Sony Google TV mà đang tích setupwraith: hỏi trước khi dọn (4.1.17). */
+    fun canhBaoMangSony(): Boolean = chon[KeHoach.SETUPWRAITH] == true &&
+        KeHoach.sonyGoogleTv(thongTin?.manufacturer ?: "", thongTin?.brand ?: "", trangThai?.caiDat ?: emptySet())
+
     fun batDauTat() = chay(t("Đang sao lưu…", "Backing up…")) {
         val info = thongTin ?: return@chay
         if (chanKhongPhaiTivi) return@chay
@@ -777,6 +793,10 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
         }
         ketQua = kq
         zone.vgs.tvsach.Dem.gui(ctx, "don", tenTiviDem(), kq.daTat.size, if (mauChon != null) "mau:${mauChon!!.id}" else "luat-chung")
+        // 11/12/2026 (góp ý mradam1022, TG #6764): dọn ra 0 gói mà có lỗi thì gửi câu lỗi của gói đầu (máy chủ cắt 120 ký tự),
+        // để biết hãng chặn kiểu gì (dòng Xiaomi MiTV4 Android 6 lần nào cũng 0 gói) mà không phải hỏi khách.
+        if (kq.daTat.isEmpty() && kq.loi.isNotEmpty())
+            zone.vgs.tvsach.Dem.gui(ctx, "don-loi", tenTiviDem(), kq.loi.size, "khong-tat:" + kq.loi.first().second.trim().take(108))
         ghi(t("Xong: tắt ${kq.daTat.size}, giữ lại ${kq.boQua.size}, lỗi ${kq.loi.size}.", "Done: disabled ${kq.daTat.size}, kept ${kq.boQua.size}, failed ${kq.loi.size}."))
         trangThai = io { tv.docTrangThai() }
         saoLuu = kho.doc(info.khoaLuu)
@@ -917,8 +937,8 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
             .put("giu", org.json.JSONArray((ketQua?.boQua ?: emptyList()).map { it.first }))
         // Gửi từ app chạy trên tivi (29/10/2026): đánh dấu để biết không có điện thoại nào trong cuộc.
         val tuTv = if (zone.vgs.tvsach.ManHinh.laTv) "# app-tren-tivi\n" else ""
-        // Phần nút app (4.1.4) đặt cuối nhưng chừa chỗ: phần Home cắt bớt để cả gói vừa 4500 ký tự máy chủ giữ.
-        val nutApp = io { tv.chanDoanNutApp() }
+        // Phần mạng (4.1.17) và nút app (4.1.4) đặt cuối nhưng chừa chỗ: phần Home cắt bớt để cả gói vừa 4500 ký tự máy chủ giữ.
+        val nutApp = io { tv.chanDoanMang() + tv.chanDoanNutApp() }
         du.put("chanDoan", (tuTv + io { tv.chanDoanHome(goiHome) } + "\n# phim-home " + phimHomeGhi).take(4500 - nutApp.length) + nutApp)
         val ok = io { zone.vgs.tvsach.Dem.guiDanhSach(ctx, du) }
         if (!ok) error(t("Chưa gửi được (mạng?). Thử lại sau nhé.", "Couldn't send (network?). Try again later."))
@@ -926,7 +946,10 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
     }
 
     fun chupManHinh() = chay(t("Đang chụp màn hình tivi…", "Taking a TV screenshot…")) {
-        val bytes = io { tv.chupManHinh() }
+        // Tivi không có lệnh base64 (Xiaomi MiTV4A Android 6): android.util.Base64 ném "bad base-64", báo câu dễ hiểu.
+        val bytes = try { io { tv.chupManHinh() } } catch (e: IllegalArgumentException) {
+            error(t("Tivi này không cho xem màn hình từ xa. Việc dọn không bị ảnh hưởng.", "This TV doesn't allow viewing its screen remotely. Cleaning isn't affected."))
+        }
         anhTv = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             ?: error(t("Không chụp được (một số tivi cấm chụp khi đang xem HDMI, bấm Home trên remote rồi thử lại).", "Could not capture (some TVs block it on an HDMI input — press Home on the remote and retry)."))
     }
@@ -1114,6 +1137,7 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
         phutManCho = j.optInt("home_idle_clock_minutes", 10)
         gonNut = j.optBoolean("top_compact", gonNut)
         j.optJSONArray("dock_apps")?.let { a -> val ds = (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() && !it.startsWith(GOI_KENH) }; if (ds.isNotEmpty()) { dock.clear(); dock.addAll(ds.take(DOCK_TOI_DA)) } }
+        nenToiKenh = j.optBoolean("vgs_nen_toi_kenh", false)
         kenhChon.clear()
         j.optJSONArray("link_tiles")?.let { a -> (0 until a.length()).mapNotNull { zone.vgs.tvsach.dulieu.OKenh.tuDong(a.optString(it)) }.forEach { kenhChon.add(it) } }
         // Trình phát IPTV đang dùng (ô IPTV đầu tiên) để thêm kênh mới cũng mở bằng nó.
@@ -1227,7 +1251,10 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
         }
         if (!kq.ok) {
             val goi = kq.conLai.ifBlank { t("không rõ", "unknown") }
-            loi = if (kq.lyDo == "cvte")
+            loi = if (kq.lyDo == "cho-khoi-dong")
+                t("Home Google ($goi) đã tắt và Home sạch đã đặt làm Home, nhưng tivi này chỉ nhường nút Home sau khi khởi động lại. Bấm \"Khởi động lại tivi\" bên dưới, đợi tivi lên rồi kết nối lại: app tự bấm Home thử. Ra Home sạch thì giữ; không ra thì app bật lại Home Google như cũ. Trong lúc chờ, nếu tivi có gì lạ thì bấm Khôi phục tivi này.",
+                    "Google's Home ($goi) is off and the clean Home is set as Home, but this TV only hands over the Home button after a restart. Press \"Reboot the TV\" below, wait for the TV to come back and connect again: the app presses Home to check. If the clean Home comes up it stays; if not, the app turns Google's Home back on. If anything looks wrong meanwhile, press Restore this TV.")
+            else if (kq.lyDo == "cvte")
                 t("Nút Home trên tivi vẫn mở Home gốc ($goi). Tivi bo mạch CVTE: app không tắt Home gốc vì đã có tivi treo ở màn khởi động sau khi tắt. Tắt mở tivi một lần rồi bấm Home thử lại; vẫn về Home cũ thì Home sạch vẫn mở được từ danh sách ứng dụng.",
                     "The TV's Home button still opens the stock Home ($goi). CVTE board: the app never disables it, since one TV hung on its boot animation after that. Restart the TV once and press Home again; if it still opens the old Home, launch the clean Home from the app list.")
             else if (kq.lyDo == "setupwraith")
@@ -1247,6 +1274,7 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
         val kenh = kenhChon.filter { trangThai?.caiDat?.contains(it.goi) == true }
         if (kenh.isNotEmpty()) put("link_tiles", JSONArray(kenh.map { it.dong() }))
         put("dock_apps", JSONArray(kenh.map { GOI_KENH + it.slug } + dock.toList()))
+        if (nenToiKenh) put("vgs_nen_toi_kenh", true)
         if (tenChao.isNotBlank()) put("greeting_name", tenChao.trim())
         themeChon.ghiVao(this)
         if (anhNenRieng != null) { put("wallpaper", true); put("vgs_anh_rieng", true) }
@@ -1592,6 +1620,9 @@ class PhienLamViec(app: Application) : AndroidViewModel(app) {
         tv.anhKenh = kenhChon.filter { trangThai?.caiDat?.contains(it.goi) == true }.mapNotNull { o ->
             val f = o.slug + ".jpg"
             // VTV1–9 của VTVgo có ảnh sẵn trong app; ô khác tải ảnh (thumbnail VTVgo, og:image FPT Play, tvg-logo IPTV).
+            // Nền tối: logo trong suốt của VTVgo trên nền tối; tải hỏng thì quay về ảnh như cũ.
+            val logo = if (o.goi == GOI_VTVGO && nenToiKenh) ds.firstOrNull { o.uri.endsWith("contentId=" + it.ma) }?.logo?.takeIf { it.isNotBlank() } else null
+            logo?.let { u -> io { zone.vgs.tvsach.dulieu.KenhVtvGo.taiLogoNenToi(u) } }?.let { return@mapNotNull f to it }
             val sanCo = if (o.goi == GOI_VTVGO) runCatching { io { ctx.assets.open("kenh/$f").readBytes() } }.getOrNull() else null
             val url = anhCuaO(o) ?: if (o.goi == GOI_VTVGO) ds.firstOrNull { o.uri.endsWith("contentId=" + it.ma) }?.anh else null
             (sanCo ?: url?.let { u -> io { zone.vgs.tvsach.dulieu.KenhVtvGo.taiAnh(u) } })?.let { f to it }

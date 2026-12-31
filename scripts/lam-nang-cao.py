@@ -33,6 +33,10 @@ for dong in open(readme, encoding="utf-8"):
         if khoa in APP_CO_SAN or khoa in da: continue
         da.add(khoa)
         ds.append({"khoa": khoa, **k, "moTa": re.sub(r"`", "", mo)[:400], "canThan": khoa in CAN_THAN})
+if "bluetooth_button" not in da:
+    ds.append({"khoa": "bluetooth_button", "kieu": "bool",
+        "moTa": "Show the Bluetooth button on Home (on by default). Opens the TV Bluetooth settings, or TV settings if unavailable.",
+        "canThan": False})
 # Tên + mô tả tiếng Việt (scripts/nang-cao-vi.json, 22/10/2026): người không biết tiếng Anh vẫn dùng được.
 import os
 vi_tep = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nang-cao-vi.json")

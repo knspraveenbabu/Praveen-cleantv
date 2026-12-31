@@ -217,6 +217,25 @@ class ThaoTacTv(private val adb: KetNoiAdb, private val kho: KhoSaoLuu) {
         "\n# nut-app\n" + s.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n").take(1100)
     }.getOrDefault("")
 
+    /**
+     * 4.1.17 (khách Sony BF1 22/11/2026: mất mạng sau khi tivi ngủ dậy; báo cáo cũ không có gì về mạng): DNS, sóng, tốc độ
+     * kết nối, app tạo mạng Wi-Fi, Android có thấy internet không, giờ tivi. Chỉ gửi bản tóm tắt của [tomTatMang], không có tên Wi-Fi,
+     * IP, MAC.
+     */
+    fun chanDoanMang(): String = runCatching {
+        val dns = sh("settings get global private_dns_mode").trim()
+        val host = sh("settings get global private_dns_specifier").trim()
+        val wifi = runCatching { sh("dumpsys wifi") }.getOrDefault("")
+        // Đếm ngay trên tivi: dòng NetworkAgentInfo có tên Wi-Fi và IP, không kéo về. Không đọc /sys/class/net (Android 14 chặn).
+        // [^_]: bỏ EVER_VALIDATED (từng có internet), chỉ tính mạng ĐANG có internet.
+        fun dem(mau: String) = runCatching { sh("dumpsys connectivity 2>/dev/null | grep 'NetworkAgentInfo' | grep -c '$mau'").trim() }.getOrDefault("")
+        val lan = dem("Transports: ETHERNET")
+        val net = dem("Transports:.*[^_]VALIDATED")
+        // Giờ tivi (giây), so với lúc máy chủ nhận: đồng hồ sai thì Android báo không có internet dù Wi-Fi vẫn nối (thử 20/12/2026).
+        val gio = runCatching { sh("date +%s").trim() }.getOrDefault("")
+        "\n# mang\n" + tomTatMang(dns, host, wifi, lan, net, gio)
+    }.getOrDefault("")
+
     fun homeHienTai(): String = sh(HOME_QUERY).lines().lastOrNull { it.isNotBlank() }?.trim() ?: ""
 
     fun chupManHinh(): ByteArray = adb.chupPng()
@@ -968,6 +987,23 @@ class ThaoTacTv(private val adb: KetNoiAdb, private val kho: KhoSaoLuu) {
             boChuyenHomeCu()
             return null
         }
+        /**
+         * 4.1.19 (HKC POLYTRON 2K nagai, Google TV 14 bo CVTE, 2 phiếu 23–26/12/2026): launcherx đã tắt, vẫn tắt, mà bấm Home
+         * vẫn ra nó; bo CVTE không cho mở đè. Hồ sơ upstream DEXP 65UHG2 (HKC Google TV 14 có gói CVTE): set-home-activity
+         * chỉ ăn sau một lần khởi động lại. Giữ launcherx tắt, đặt Home sạch, để người dùng khởi động lại tivi; lần kết nối
+         * sau [kiemHomeSauKhoiDong] bấm Home thử, không ra Home sạch thì bật lại launcherx. Gói tự bật lại ngay (hãng bảo vệ)
+         * thì khởi động lại cũng vô ích: trả null cho nhánh cũ. Không bật dịch vụ bắt phím (upstream #741).
+         */
+        fun choKhoiDong(pkg: String): KetQuaPhimHome? {
+            if (sl == null || pkg != HOME_GOOGLE_TV || !laBoMachCvte() || dangBat(SETUP)) return null
+            if (dangBat(pkg)) return null
+            sh("cmd package set-home-activity --user 0 $cmpHome")
+            if (!homeHienTai().startsWith("$pkgHome/")) return null
+            bao(t("Home Google đã tắt nhưng tivi này chỉ nhường nút Home sau khi khởi động lại…", "Google's Home is off, but this TV only hands over the Home button after a restart…"))
+            sl.choKiemHome = true
+            luuSaoLuu(sl)
+            return KetQuaPhimHome(false, gianh.toList(), pkg, "cho-khoi-dong")
+        }
         repeat(4) { lan ->
             giaHanGac()
             sh("cmd package set-home-activity --user 0 $cmpHome")
@@ -986,6 +1022,7 @@ class ThaoTacTv(private val adb: KetNoiAdb, private val kho: KhoSaoLuu) {
             // Đã tắt mà vẫn hiện: hãng bật lại sau lưng.
             if (pkg in gianh) {
                 chuyenDe(pkg)?.let { return it }
+                choKhoiDong(pkg)?.let { return it }
                 lyDo = "khong-tat"
                 return tra(pkg)
             }
@@ -1198,6 +1235,30 @@ class ThaoTacTv(private val adb: KetNoiAdb, private val kho: KhoSaoLuu) {
         sh("pm enable --user 0 $goc")
         sh("cmd package set-home-activity --user 0 \$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME $goc | tail -n 1)")
         sl.daTatBoiApp -= goc; sl.homeGocDaTat = ""; luuSaoLuu(sl)
+    }
+
+    /**
+     * Lần kết nối đầu sau khi khởi động lại cho [damBaoPhimHome] nhánh "cho-khoi-dong": bấm Home (từ màn Cài đặt) xem ra
+     * Home sạch chưa. Ra thì giữ; không ra thì bật lại Home gốc như trước khi thử. Trả true khi Home sạch đã giữ được.
+     */
+    fun kiemHomeSauKhoiDong(sl: BanSaoLuu): Boolean {
+        sh("cmd package set-home-activity --user 0 $cmpHome")
+        var ok = false
+        repeat(2) {
+            if (ok) return@repeat
+            sh("am start -a android.settings.SETTINGS >/dev/null 2>&1")
+            Thread.sleep(1500)
+            sh("input keyevent KEYCODE_HOME")
+            Thread.sleep(2500)
+            repeat(4) { if (!ok && goiDangHien() == pkgHome) ok = true else if (!ok) Thread.sleep(1000) }
+        }
+        if (!ok) {
+            traHomeGoc(sl)
+            sh("input keyevent KEYCODE_HOME")
+        }
+        sl.choKiemHome = false
+        luuSaoLuu(sl)
+        return ok
     }
 
     // ---------- Canh gác Home trên tivi (24/10/2026) ----------
@@ -1628,6 +1689,35 @@ class ThaoTacTv(private val adb: KetNoiAdb, private val kho: KhoSaoLuu) {
             return Regex("""cname=([^ \n]+)""").find(cua)?.groupValues?.get(1) ?: ""
         }
 
+        /**
+         * Tóm tắt mạng gửi kèm báo lỗi. Chỉ ghép số và từ khoá cố định, không chép nguyên chữ nào của tivi: tên Wi-Fi, IP, MAC,
+         * tên máy chủ DNS riêng (NextDNS có mã cá nhân trong tên) không bao giờ lọt ra.
+         */
+        fun tomTatMang(dnsMode: String, dnsHost: String, dumpWifi: String, soMangLan: String, soMangCoInternet: String, gioTv: String): String {
+            val mode = dnsMode.takeIf { it in setOf("off", "opportunistic", "hostname") } ?: "mac-dinh"
+            val may = when {
+                dnsHost.isBlank() || dnsHost == "null" -> "khong"
+                dnsHost == "dns.adguard-dns.com" -> "adguard"
+                else -> "khac"
+            }
+            // Bỏ phần trong nháy (tên Wi-Fi) trước khi tìm số.
+            val info = dumpWifi.lines().firstOrNull { it.contains("mWifiInfo") }?.replace(Regex("\"[^\"]*\""), "") ?: ""
+            fun so(mau: String) = Regex(mau).find(info)?.groupValues?.get(1) ?: "?"
+            val rssi = so("""RSSI: (-?\d{1,4})\b""")
+            // -127: không nối Wi-Fi.
+            val wifi = if (rssi == "?" || rssi == "-127") "khong"
+                else "song=$rssi toc-do=${so("""(?<!Tx )(?<!Rx )(?<!Supported )Link speed: (-?\d{1,5})\s?Mbps""")} tan-so=${so("""Frequency: (\d{4,5})\s?MHz""")}"
+            val chu = chuWifiDangDung(dumpWifi)
+            val chuGhi = when {
+                chu.isNullOrBlank() -> "khong-ro"
+                chu.contains("setupwraith") -> "setupwraith"
+                chu.contains("settings") || chu.startsWith("android.uid.system") -> "cai-dat"
+                else -> "khac"
+            }
+            fun coKhong(n: String) = n.toIntOrNull()?.let { if (it > 0) "co" else "khong" } ?: "khong-ro"
+            return "dns=$mode may-chu=$may\nwifi: $wifi chu=$chuGhi\nlan=${coKhong(soMangLan)}\ninternet=${coKhong(soMangCoInternet)} gio-tivi=${gioTv.toLongOrNull() ?: "?"}"
+        }
+
         /** Lỗi kiểu kết nối ADB đã đứt (libadb: "connect() must be called first", luồng đóng, mạng reset). */
         fun laMatKetNoi(e: Throwable): Boolean {
             val m = listOfNotNull(e.message, e.cause?.message).joinToString(" ")
@@ -1674,6 +1764,7 @@ class ThaoTacTv(private val adb: KetNoiAdb, private val kho: KhoSaoLuu) {
         val HOME_SACH = setOf(PKG_HOME, PKG_HOME_XIAOMI)
         const val SETUP = "com.google.android.tungsten.setupwraith"
         const val HOME_QUERY = "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME"
+        const val HOME_GOOGLE_TV = "com.google.android.apps.tv.launcherx"
         val HOME_GOC_BIET = listOf(
             "com.google.android.tvlauncher", "com.google.android.apps.tv.launcherx",
             "com.google.android.leanbacklauncher", "com.mitv.tvhome",

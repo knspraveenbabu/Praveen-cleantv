@@ -20,6 +20,9 @@ class NangCaoTest {
         for (k in listOf("dock_apps", "lunar_date", "always_show_names", "wallpaper")) assertTrue("$k do app tự lo", k !in khoa)
         val appKeys = (0 until a.length()).map { a.getJSONObject(it) }.first { it.getString("khoa") == "app_keys" }
         assertTrue("app_keys thuộc nhóm cẩn thận", appKeys.getBoolean("canThan"))
+        val bluetooth = (0 until a.length()).map { a.getJSONObject(it) }.single { it.getString("khoa") == "bluetooth_button" }
+        assertEquals("bool", bluetooth.getString("kieu"))
+        assertEquals(false, bluetooth.getBoolean("canThan"))
     }
 
     @Test fun chuyenKieu() {

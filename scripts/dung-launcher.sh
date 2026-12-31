@@ -5,9 +5,22 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17}"
 export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
-[ -d upstream ] || git clone -q https://github.com/Gathin23/cleanyourtv upstream
+upstream_commit="$(< app/src/main/assets/upstream-commit.txt)"
+if [[ ! -d upstream ]]; then
+	git clone -q https://github.com/Gathin23/cleanyourtv upstream
+	git -C upstream checkout --detach "$upstream_commit"
+fi
+if [[ "$(git -C upstream rev-parse HEAD)" != "$upstream_commit" ]]; then
+	echo "Upstream revision mismatch: expected $upstream_commit. Preserve any local edits, then check out that revision in upstream/." >&2
+	exit 1
+fi
 # Bản sửa của CleanTV (dòng thời tiết…): áp patch nếu chưa áp.
-if git -C upstream apply --check --binary ../patches/launcher-vgs.patch 2>/dev/null; then git -C upstream apply --binary ../patches/launcher-vgs.patch; fi
+if git -C upstream apply --check --binary ../patches/launcher-vgs.patch; then
+	git -C upstream apply --binary ../patches/launcher-vgs.patch
+elif ! git -C upstream apply --reverse --check --binary ../patches/launcher-vgs.patch; then
+	echo "Launcher patch does not match upstream/. Build stopped to avoid missing custom features." >&2
+	exit 1
+fi
 echo "sdk.dir=$ANDROID_HOME" > upstream/launcher/local.properties
 mkdir -p app/src/main/assets
 # Bản tên gói com.ts.launcher cho tivi Xiaomi bản Trung Quốc: hãng chỉ nhận Home có tên trong danh sách (upstream
